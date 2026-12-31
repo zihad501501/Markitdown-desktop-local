@@ -1,63 +1,59 @@
-import { FC, useState, DragEvent } from 'react';
+import { useState } from 'react';
+import type { DragEvent, FC } from 'react';
+import { Icon } from './Icon';
 
 interface FileDropProps {
-  onFileSelect: () => void;
-  onFileDrop: (filePath: string) => void;
-  selectedFile: string | null;
+  onBrowse: () => void;
+  onDrop: (files: File[]) => void;
+  formats: Record<string, string[]>;
+  compact: boolean;
 }
 
-export const FileDrop: FC<FileDropProps> = ({ onFileSelect, onFileDrop, selectedFile }) => {
+export const FileDrop: FC<FileDropProps> = ({ onBrowse, onDrop, formats, compact }) => {
   const [isDragging, setIsDragging] = useState(false);
 
-  const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
+  const handleDragOver = (e: DragEvent<HTMLElement>) => {
     e.preventDefault();
     setIsDragging(true);
   };
 
-  const handleDragLeave = (e: DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    setIsDragging(false);
+  // Moving onto a child element also fires "leave", which would make the border flicker.
+  const handleDragLeave = (e: DragEvent<HTMLElement>) => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setIsDragging(false);
   };
 
-  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
+  const handleDrop = (e: DragEvent<HTMLElement>) => {
     e.preventDefault();
     setIsDragging(false);
-    
-    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      const file = e.dataTransfer.files[0] as File & { path: string };
-      if (file.path) {
-        onFileDrop(file.path);
-      }
-    }
+    onDrop([...e.dataTransfer.files]);
   };
 
   return (
-    <div 
-      className={`w-full flex flex-col items-center justify-center p-10 border border-dashed rounded-xl transition-all duration-200 ease-in-out ${
-        isDragging ? 'border-claude-accent bg-claude-accent/10' : 'border-[#3A3A3A] bg-claude-bg/50 hover:border-claude-accent/50'
-      }`}
+    <section
+      aria-label="Add files"
+      className={`panel flex border-dashed transition-colors ${compact ? 'items-center gap-4 px-5 py-4' : 'flex-col items-center gap-3 px-8 py-12 text-center'} ${isDragging ? 'border-claude-accent bg-claude-accent/10' : ''}`}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
-      <h2 className="text-lg font-medium mb-1.5 text-claude-text">Drag & drop your file</h2>
-      <p className="text-sm text-claude-muted mb-6 font-serif">or click to browse your computer</p>
-      
-      <button
-        onClick={onFileSelect}
-        className="px-6 py-2.5 bg-claude-bg border border-claude-border text-claude-text text-sm font-medium rounded-lg hover:bg-[#333333] transition-colors shadow-sm cursor-pointer"
-      >
-        Select File
+      {!compact && <Icon name="upload" className="size-8 text-claude-accent" />}
+      <div className={compact ? 'min-w-0 flex-1' : ''}>
+        <h2 className={compact ? 'text-sm font-medium' : 'text-lg font-medium'}>{compact ? 'Drop more files or folders here' : 'Drop files or folders here'}</h2>
+        {!compact && <p className="mt-1 text-sm text-claude-muted">Convert one file or hundreds at a time. Each file can be up to 2 GB.</p>}
+      </div>
+      <button type="button" onClick={onBrowse} className={`btn ${compact ? '' : 'btn-primary mt-1'}`}>
+        Browse files
       </button>
-
-      {selectedFile && (
-        <div className="mt-8 p-4 bg-[#2A2A2A] rounded-lg w-full max-w-md border border-claude-border text-center shadow-sm">
-          <p className="text-[11px] font-semibold text-claude-muted uppercase tracking-wider mb-1">Selected File</p>
-          <p className="text-sm font-medium text-claude-text truncate" title={selectedFile}>
-            {selectedFile.split('\\').pop()?.split('/').pop()}
-          </p>
-        </div>
+      {!compact && (
+        <dl className="mt-4 grid w-full max-w-2xl grid-cols-2 gap-x-6 gap-y-3 text-left text-xs sm:grid-cols-3">
+          {Object.entries(formats).map(([group, types]) => (
+            <div key={group}>
+              <dt className="font-medium">{group}</dt>
+              <dd className="text-claude-muted">{types.map((t) => t.toUpperCase()).join(', ')}</dd>
+            </div>
+          ))}
+        </dl>
       )}
-    </div>
+    </section>
   );
 };

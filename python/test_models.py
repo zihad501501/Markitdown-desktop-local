@@ -7,7 +7,7 @@ def main():
     print("Available Models:")
     try:
         for m in client.models.list():
-            if 'generateContent' in m.supported_generation_methods:
+            if 'generateContent' in (m.supported_actions or []):
                 print(m.name)
     except Exception as e:
         print(f"Error listing models: {e}")

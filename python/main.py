@@ -1,185 +1,85 @@
-import sys
+"""Backend process for MarkItDown Desktop.
+
+Reads one JSON request from standard input and writes JSON lines to standard output:
+progress messages, then exactly one "result" or "error". The converted Markdown goes to the
+file named in the request, so its size and characters never depend on a pipe. The API key
+arrives on standard input because arguments and environment variables are visible to others.
+"""
+
+import json
 import os
-import requests
+import sys
+import traceback
 
-class Choice:
-    class Message:
-        def __init__(self, text):
-            self.content = text
-    def __init__(self, text):
-        self.message = self.Message(text)
 
-class MockResponse:
-    def __init__(self, text):
-        self.choices = [Choice(text)]
+def main() -> int:
+    # Libraries sometimes print. Keep the protocol on its own handle and send prints to stderr.
+    protocol = os.fdopen(os.dup(sys.stdout.fileno()), "w", encoding="utf-8", newline="\n")
+    os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
+    sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
 
-class GeminiNativeMock:
-    def __init__(self, api_key, model_name):
-        from google import genai
-        self.client = genai.Client(api_key=api_key)
-        self.model_name = model_name
+    def send(kind: str, **values):
+        protocol.write(json.dumps({"type": kind, **values}, ensure_ascii=True) + "\n")
+        protocol.flush()
 
-    @property
-    def chat(self): return self
+    def progress(message: str, done: int | None = None, total: int | None = None, uninterruptible: bool = False):
+        send("progress", message=message, done=done, total=total, uninterruptible=uninterruptible)
 
-    @property
-    def completions(self): return self
-
-    def create(self, model, messages):
-        from google.genai import types
-        import base64
-        
-        parts = []
-        for msg in messages:
-            content_list = msg.get("content", [])
-            if isinstance(content_list, str):
-                parts.append(content_list)
-            else:
-                for item in content_list:
-                    if item["type"] == "text":
-                        text = item["text"]
-                        # Force MarkItDown's default image prompt to perform aggressive OCR
-                        text += "\nCRITICAL INSTRUCTION: You must act as an expert OCR engine. Extract and transcribe ALL text visible in this image perfectly, preserving formatting, tables, and lists. Do not miss a single detail."
-                        
-                        custom_prompt = os.environ.get("CUSTOM_PROMPT")
-                        if custom_prompt:
-                            text += f"\n\nUSER CUSTOM INSTRUCTIONS:\n{custom_prompt}\n"
-                            
-                        parts.append(text)
-                    elif item["type"] == "image_url":
-                        data_uri = item["image_url"]["url"]
-                        header, b64 = data_uri.split(",", 1)
-                        mime_type = header.split(";")[0].split(":")[1]
-                        parts.append(
-                            types.Part.from_bytes(
-                                data=base64.b64decode(b64),
-                                mime_type=mime_type
-                            )
-                        )
-            
-        res = self.client.models.generate_content(
-            model=self.model_name,
-            contents=parts
-        )
-        return MockResponse(res.text)
-
-def main():
-    if len(sys.argv) < 2:
-        print("Error: No file path provided.", file=sys.stderr)
-        sys.exit(1)
-
-    file_path = sys.argv[1]
-    
-    if not os.path.exists(file_path):
-        print(f"Error: File does not exist at path: {file_path}", file=sys.stderr)
-        sys.exit(1)
-        
-    if not os.path.isfile(file_path):
-        print(f"Error: The path provided is not a regular file: {file_path}", file=sys.stderr)
-        sys.exit(1)
-        
-    # Ensure stdout uses UTF-8 to prevent encoding errors on Windows
-    sys.stdout.reconfigure(encoding='utf-8')
-    
     try:
-        api_key = os.environ.get("OPENAI_API_KEY")
-        ext = os.path.splitext(file_path)[1].lower()
-        
-        if api_key:
-            if not api_key.startswith("sk-"):
-                from google import genai
-                client = genai.Client(api_key=api_key)
-                
-                preferred_tier = os.environ.get("PREFERRED_MODEL", "flash").lower()
-                model_name = f"gemini-2.5-{preferred_tier}"
-                
-                try:
-                    models = [m.name for m in client.models.list()]
-                    valid_models = [m for m in models if preferred_tier in m.lower() and m.startswith('models/gemini-') and m[14].isdigit() and 'vision' not in m.lower() and 'omni' not in m.lower()]
-                    if not valid_models:
-                        valid_models = [m for m in models if preferred_tier in m.lower() and m.startswith('gemini-') and m[7].isdigit() and 'vision' not in m.lower() and 'omni' not in m.lower()]
-                    if valid_models:
-                        valid_models.sort(reverse=True)
-                        model_name = valid_models[0]
-                except BaseException:
-                    pass
+        from backend.errors import AppError
+    except ModuleNotFoundError as err:
+        send("error", code="SETUP", message=f"The backend is incomplete: {err}")
+        return 1
 
-                try:
-                    # Attempt Native Gemini Multimodal Upload first (Best for PDFs, Images, Media, Text)
-                    myfile = client.files.upload(file=file_path)
-                    try:
-                        prompt = "Convert this entire document/file to Markdown. Preserve all text, tables, and formatting exactly as they appear. If this is an audio or video file, provide a full transcript and describe key visual events. Whenever you encounter an image, photograph, chart, or diagram, act as an expert OCR engine: perfectly extract and transcribe ALL text visible within the image, and write a highly detailed description of any visual elements, using the markdown format: ![Extracted text and description of image](image). Do not miss any information. Output ONLY the markdown text without any conversational filler."
-                        
-                        custom_prompt = os.environ.get("CUSTOM_PROMPT")
-                        if custom_prompt:
-                            prompt += f"\n\nUSER CUSTOM INSTRUCTIONS:\n{custom_prompt}\n"
+    try:
+        request = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+        from backend import ai, convert
 
-                        response = client.models.generate_content(
-                            model=model_name,
-                            contents=[myfile, prompt]
-                        )
-                        print(response.text or "")
-                        return
-                    finally:
-                        try:
-                            client.files.delete(name=myfile.name)
-                        except:
-                            pass
-                except BaseException as e:
-                    # If Native Gemini rejects the MIME type (e.g. Office docs .docx, .pptx)
-                    # Automatically fallback to MarkItDown + GeminiNativeMock for image extraction
-                    try:
-                        from markitdown import MarkItDown
-                        mock_client = GeminiNativeMock(api_key=api_key, model_name=model_name)
-                        md = MarkItDown(llm_client=mock_client, llm_model=model_name)
-                        result = md.convert(file_path)
-                        print(result.text_content or "")
-                    except BaseException as fallback_err:
-                        err_str = str(fallback_err).split('While converting')[0].strip()
-                        print(f"Extraction failed: {err_str}", file=sys.stderr)
-                        sys.exit(1)
-                    return
-            else:
-                # Fallback to MarkItDown if using OpenAI key (sk-...)
-                try:
-                    from openai import OpenAI
-                    from markitdown import MarkItDown
-                    client = OpenAI(api_key=api_key)
-                    md = MarkItDown(llm_client=client, llm_model="gpt-4o")
-                    
-                    result = md.convert(file_path)
-                    print(result.text_content or "")
-                except BaseException as openai_err:
-                    err_str = str(openai_err).split('While converting')[0].strip()
-                    print(f"Extraction failed: {err_str}", file=sys.stderr)
-                    sys.exit(1)
-                return
-        else:
-            from markitdown import MarkItDown
-            md = MarkItDown()
+        key = (request.get("apiKey") or "").strip()
+        mode = request.get("mode", "auto")
+        client = None
+        if key and mode != "local":
+            client = ai.AIClient(key, request.get("model") or "flash", request.get("instructions") or "", progress)
 
-            # If it's an image and there's no API key, output a helpful error
-            if ext in ['.png', '.jpg', '.jpeg', '.gif', '.bmp', '.webp']:
-                print("Error: Image conversion requires an API key (OpenAI or Gemini). Please provide one.", file=sys.stderr)
-                sys.exit(1)
+        if request["action"] == "check-key":
+            if client is None:
+                raise AppError("NO_KEY", "Enter an API key first.")
+            send("result", **client.check())
+            return 0
 
-            try:
-                result = md.convert(file_path)
-                print(result.text_content or "")
-            except SystemExit:
-                raise
-            except BaseException as e:
-                err_msg = str(e).split('Traceback')[0].strip()
-                print(f"Extraction failed: {err_msg}", file=sys.stderr)
-                sys.exit(1)
-            return
+        if mode == "ai" and client is None:
+            raise AppError("NO_KEY", "AI-enhanced mode needs an API key. Add one in Settings, or choose Auto.")
+        progress("Starting")
+        job = convert.Job(
+            work_dir=request["workDir"], mode=mode, keep_images=bool(request.get("keepImages")),
+            client=client, progress=progress,
+        )
+        markdown = convert.tidy(convert.convert_file(job, request["path"]))
+        for warning in client.warnings if client else []:
+            job.warn(warning)
+        with open(request["output"], "wb") as handle:
+            handle.write(markdown.encode("utf-8", "replace"))
+        engine = "mixed" if job.used_ai and job.used_local else "ai" if job.used_ai else "local"
+        send(
+            "result", chars=len(markdown), warnings=job.warnings, engine=engine,
+            model=client._model if client and job.used_ai else None,
+        )
+        return 0
+    except AppError as err:
+        traceback.print_exc()
+        send("error", code=err.code, message=err.message)
+    except ModuleNotFoundError as err:
+        send("error", code="SETUP", message=f"Python package “{err.name}” is missing. Run: pip install -r python/requirements.txt")
+    except MemoryError:
+        send("error", code="TOO_LARGE", message="There is not enough free memory to convert this file.")
+    except PermissionError:
+        traceback.print_exc()
+        send("error", code="LOCKED", message="The file cannot be read. Close it in other programs, then retry.")
+    except Exception as err:
+        traceback.print_exc()
+        send("error", code="UNEXPECTED", message=f"Something went wrong: {type(err).__name__}: {err}"[:400])
+    return 1
 
-    except SystemExit:
-        raise
-    except BaseException as e:
-        err_msg = str(e).split('Traceback')[0].strip()
-        print(f"Error converting file: {err_msg}", file=sys.stderr)
-        sys.exit(1)
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

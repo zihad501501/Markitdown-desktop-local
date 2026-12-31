@@ -1,14 +1,19 @@
 {
   "name": "markitdown-app",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {
-    "dev": "concurrently \"vite\" \"wait-on http://localhost:5173 && cross-env VITE_DEV_SERVER_URL=http://localhost:5173 electron .\"",
+    "dev": "concurrently --kill-others --success first \"vite\" \"wait-on tcp:127.0.0.1:5173 && cross-env VITE_DEV_SERVER_URL=http://127.0.0.1:5173/ electron .\"",
+    "start": "npm run build && electron .",
     "build": "tsc -b && vite build",
+    "build:backend": "node scripts/python.cjs python/build.py",
+    "dist": "npm run build && npm run build:backend && electron-builder --publish never",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node scripts/python.cjs python/tests/run.py && node --test tests/unit.test.cjs",
+    "test:app": "npm run build && node tests/app.mjs"
   },
   "dependencies": {
     "@tailwindcss/typography": "^0.5.20",
@@ -34,5 +39,69 @@
     "typescript": "~6.0.2",
     "vite": "^8.1.1",
     "wait-on": "^9.0.10"
+  },
+  "productName": "MarkItDown Desktop",
+  "description": "Convert documents, images and recordings to Markdown",
+  "author": "Zihad",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "overrides": {
+    "@tailwindcss/typography": {
+      "postcss-selector-parser": "^7.2.1"
+    },
+    "app-builder-lib": {
+      "minimatch": "^11.0.31",
+      "semver": "^7.8.6",
+      "tar": "^8.2.3"
+    },
+    "node-gyp": {
+      "tar": "^8.2.3"
+    }
+  },
+  "build": {
+    "appId": "com.zihad501501.markitdown-desktop",
+    "productName": "MarkItDown Desktop",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**",
+      "electron/**",
+      "build/icon.png",
+      "package.json",
+      "!node_modules/**"
+    ],
+    "extraResources": [
+      {
+        "from": "python/dist/markitdown-backend",
+        "to": "backend"
+      }
+    ],
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "onlyLoadAppFromAsar": true
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "MarkItDown-Desktop-Setup-${version}.${ext}",
+      "deleteAppDataOnUninstall": false
+    }
   }
 }

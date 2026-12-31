@@ -2,36 +2,104 @@
 @plugin "@tailwindcss/typography";
 
 @theme {
-  --font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-  --font-serif: 'Tiempos Text', 'Georgia', 'Cambria', 'Times New Roman', serif;
-  
-  --color-claude-bg: #1A1A1A;
-  --color-claude-card: #242424;
-  --color-claude-text: #EDEDED;
-  --color-claude-muted: #9E9E9E;
-  --color-claude-accent: #DA7756;
-  --color-claude-accent-hover: #E38D71;
-  --color-claude-border: #3A3A3A;
+  --font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, 'Nirmala UI', sans-serif;
+  --font-serif: 'Tiempos Text', 'Georgia', 'Cambria', 'Times New Roman', 'Nirmala UI', serif;
+
+  --color-claude-bg: var(--bg);
+  --color-claude-card: var(--card);
+  --color-claude-raised: var(--raised);
+  --color-claude-text: var(--text);
+  --color-claude-muted: var(--muted);
+  --color-claude-accent: var(--accent);
+  --color-claude-accent-hover: var(--accent-hover);
+  --color-claude-accent-text: var(--accent-text);
+  --color-claude-border: var(--border);
+  --color-claude-danger: var(--danger);
+  --color-claude-warning: var(--warning);
+  --color-claude-success: var(--success);
+}
+
+/* The theme setting is applied by Electron, which changes prefers-color-scheme. */
+:root {
+  color-scheme: light dark;
+  --bg: #F7F5F0;
+  --card: #FFFFFF;
+  --raised: #ECE8DF;
+  --text: #1F1E1B;
+  --muted: #625E56;
+  --accent: #A84A2A;
+  --accent-hover: #8F3D21;
+  --accent-text: #FFFFFF;
+  --border: #D9D4C8;
+  --danger: #B3261E;
+  --warning: #855300;
+  --success: #2C6E3F;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1A1A1A;
+    --card: #242424;
+    --raised: #333333;
+    --text: #EDEDED;
+    --muted: #A8A8A8;
+    --accent: #DA7756;
+    --accent-hover: #E38D71;
+    --accent-text: #1A1A1A;
+    --border: #3A3A3A;
+    --danger: #FF9494;
+    --warning: #F0B45B;
+    --success: #7CC993;
+  }
 }
 
 body {
-  background-color: var(--color-claude-bg);
-  color: var(--color-claude-text);
+  background-color: var(--bg);
+  color: var(--text);
   font-family: var(--font-sans);
 }
 
-/* Claude scrollbar styling */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 10px;
+  height: 10px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background-color: #E5E1D8;
-  border-radius: 4px;
+  background-color: var(--border);
+  border-radius: 5px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background-color: #D1CDDA;
+  background-color: var(--muted);
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-claude-border bg-claude-bg px-4 py-2 text-sm font-medium text-claude-text transition-colors enabled:cursor-pointer enabled:hover:bg-claude-raised disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply border-transparent bg-claude-accent text-claude-accent-text enabled:hover:bg-claude-accent-hover;
+  }
+  .btn-icon {
+    @apply inline-flex size-8 shrink-0 items-center justify-center rounded-md text-claude-muted transition-colors enabled:cursor-pointer enabled:hover:bg-claude-raised enabled:hover:text-claude-text;
+  }
+  .field {
+    @apply w-full rounded-lg border border-claude-border bg-claude-bg px-3 py-2 text-sm text-claude-text placeholder:text-claude-muted;
+  }
+  .panel {
+    @apply rounded-2xl border border-claude-border bg-claude-card;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }
