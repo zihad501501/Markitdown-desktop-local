@@ -42,10 +42,10 @@ but WAV and FLAC need [FFmpeg](https://ffmpeg.org).
 
 ## Install
 
-Run `MarkItDown-Desktop-Setup-1.0.0.exe` on 64-bit Windows 10 or 11. Python is not needed. The installer is not
+Download the installer from the [latest release](https://github.com/zihad501501/Markitdown-desktop-local/releases/latest) and run it on 64-bit Windows 10 or 11. Python is not needed. The installer is not
 code-signed, so Windows SmartScreen may warn about an unknown publisher.
 
-There is no download page yet: build the installer yourself with the steps below.
+You can also build the installer yourself with the steps below.
 
 ## AI setup
 
